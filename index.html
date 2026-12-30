@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-CAM 实时画面</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0d1117; color: #e6edf3;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header { padding: 14px 16px 6px; text-align: center; }
+  h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+  #status { font-size: 13px; color: #9fb0c0; }
+  #status.ok { color: #3fb950; }
+  #status.warn { color: #d29922; }
+  #status.err { color: #f85149; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 16px; }
+  #view {
+    max-width: 100%; max-height: 78vh; width: auto; height: auto;
+    background: #000; border-radius: 10px; display: none;
+    box-shadow: 0 8px 30px rgba(0,0,0,.55);
+  }
+  #placeholder { color: #6e7b8b; font-size: 14px; text-align: center; line-height: 1.8; }
+  footer { padding: 10px 16px 16px; text-align: center; font-size: 12px; color: #6e7b8b; }
+  a { color: #58a6ff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ESP32-CAM 实时画面</h1>
+  <div id="status">正在连接…</div>
+</header>
+<main>
+  <div id="placeholder">等待画面…</div>
+  <img id="view" alt="ESP32-CAM 实时画面">
+</main>
+<footer>
+  画面来自 ESP32-CAM（公共 MQTT 中转，约 3 帧/秒）· 仅分享给信任的人
+</footer>
+
+<!-- mqtt.js 浏览器版（打包在本仓库，无需外部 CDN） -->
+<script src="./mqtt.min.js"></script>
+<script>
+(function () {
+  var statusEl = document.getElementById('status');
+  var img = document.getElementById('view');
+  var placeholder = document.getElementById('placeholder');
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || '';
+  }
+
+  // 从 URL 里读参数：#topic=xxx 或 ?topic=xxx（# 后的内容不会发给服务器）
+  var raw = location.hash ? location.hash.slice(1) : '';
+  if (!raw) raw = location.search ? location.search.slice(1) : '';
+  var params = new URLSearchParams(raw);
+  var topic = params.get('topic');
+  var broker = params.get('broker') || 'wss://broker.emqx.io:8084/mqtt';
+
+  if (!topic) {
+    setStatus('缺少 topic 参数', 'err');
+    placeholder.innerHTML = '链接格式：<br><code>' + location.origin + location.pathname +
+      '#topic=esp32cam/fd35c4/frame</code>';
+    return;
+  }
+  if (typeof mqtt === 'undefined') {
+    setStatus('mqtt.min.js 加载失败', 'err');
+    return;
+  }
+
+  var frames = 0;
+  var times = [];
+  var lastFrameAt = 0;
+  var lastUrl = null;
+  var connected = false;
+
+  var client = mqtt.connect(broker, {
+    clientId: 'camviewer_' + Math.random().toString(16).slice(2, 10),
+    keepalive: 30,
+    reconnectPeriod: 3000,
+    connectTimeout: 15000,
+    clean: true
+  });
+
+  client.on('connect', function () {
+    connected = true;
+    setStatus('已连接服务器，等待画面…', 'warn');
+    client.subscribe(topic, { qos: 0 });
+  });
+
+  client.on('message', function (t, payload) {
+    try {
+      var blob = new Blob([payload], { type: 'image/jpeg' });
+      var url = URL.createObjectURL(blob);
+      img.onload = function () {
+        if (lastUrl) URL.revokeObjectURL(lastUrl);
+        lastUrl = url;
+      };
+      img.src = url;
+      img.style.display = 'block';
+      placeholder.style.display = 'none';
+      frames++;
+      lastFrameAt = performance.now();
+      times.push(lastFrameAt);
+    } catch (e) {
+      // ignore
+    }
+  });
+
+  client.on('reconnect', function () { setStatus('正在重连服务器…', 'warn'); });
+  client.on('offline', function () { connected = false; setStatus('连接断开，正在重连…', 'warn'); });
+  client.on('error', function (e) { setStatus('连接出错：' + (e && e.message ? e.message : e), 'err'); });
+
+  // 状态刷新：帧数 / 实时帧率 / 最后一帧时间
+  setInterval(function () {
+    var now = performance.now();
+    while (times.length && now - times[0] > 3000) times.shift();
+    var fps = (times.length / 3).toFixed(1);
+    if (frames > 0) {
+      var age = ((now - lastFrameAt) / 1000).toFixed(1);
+      if (age > 5) {
+        setStatus('已收到 ' + frames + ' 帧，但最近 ' + age + ' 秒没有新画面…', 'warn');
+      } else {
+        setStatus('正在接收画面 · 已收到 ' + frames + ' 帧 · ' + fps + ' 帧/秒', 'ok');
+      }
+    }
+  }, 500);
+})();
+</script>
+</body>
+</html>
