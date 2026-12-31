@@ -2,45 +2,88 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESP32-CAM 实时画面</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>ESP32-CAM 小车遥控</title>
 <style>
   :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: #0d1117; color: #e6edf3; }
   body {
-    margin: 0; min-height: 100vh; background: #0d1117; color: #e6edf3;
-    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-    display: flex; flex-direction: column;
+    min-height: 100vh; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation;
   }
-  header { padding: 14px 16px 6px; text-align: center; }
-  h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
-  #status { font-size: 13px; color: #9fb0c0; }
+  header { padding: 10px 14px 2px; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+  #status { font-size: 12px; color: #9fb0c0; min-height: 16px; }
   #status.ok { color: #3fb950; }
   #status.warn { color: #d29922; }
   #status.err { color: #f85149; }
-  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 16px; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 4px 12px 8px; }
+  #stage {
+    width: 100%; flex: 1 1 auto; min-height: 140px; max-height: 52vh;
+    display: flex; align-items: center; justify-content: center;
+  }
   #view {
-    max-width: 100%; max-height: 78vh; width: auto; height: auto;
+    max-width: 100%; max-height: 52vh; width: auto; height: auto;
     background: #000; border-radius: 10px; display: none;
     box-shadow: 0 8px 30px rgba(0,0,0,.55);
   }
   #placeholder { color: #6e7b8b; font-size: 14px; text-align: center; line-height: 1.8; }
-  footer { padding: 10px 16px 16px; text-align: center; font-size: 12px; color: #6e7b8b; }
+  #pad { margin-top: 8px; width: 100%; max-width: 420px; }
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    justify-items: center; align-items: center;
+  }
+  .grid button {
+    width: 100%; max-width: 110px; height: 58px; border: 0; border-radius: 12px;
+    background: #2a2f3a; color: #fff; font-size: 20px; line-height: 1.05;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    touch-action: none; cursor: pointer; transition: background .08s;
+  }
+  .grid button small { font-size: 10px; color: #c9d4df; margin-top: 2px; font-weight: normal; }
+  .grid button:active, .grid button.active { background: #3b82f6; }
+  .grid button.stop { background: #7f1d1d; }
+  .grid button.stop:active { background: #ef4444; }
+  .grid button:disabled { opacity: .45; }
+  .speed { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 2px; font-size: 12px; color: #9fb0c0; }
+  .speed input[type=range] { width: 46%; max-width: 190px; accent-color: #3b82f6; }
+  #hint { text-align: center; font-size: 11px; color: #6e7b8b; margin: 4px 0 0; line-height: 1.6; }
+  #lastcmd { color: #58a6ff; }
+  footer { padding: 4px 14px 10px; text-align: center; font-size: 11px; color: #6e7b8b; }
   a { color: #58a6ff; }
 </style>
 </head>
 <body>
 <header>
-  <h1>ESP32-CAM 实时画面</h1>
+  <h1>ESP32-CAM 小车遥控</h1>
   <div id="status">正在连接…</div>
 </header>
 <main>
-  <div id="placeholder">等待画面…</div>
-  <img id="view" alt="ESP32-CAM 实时画面">
+  <div id="stage">
+    <div id="placeholder">等待画面…</div>
+    <img id="view" alt="ESP32-CAM 实时画面">
+  </div>
+  <section id="pad">
+    <div class="grid">
+      <span></span>
+      <button class="dir" data-dir="F">▲<small>前进</small></button>
+      <span></span>
+      <button class="dir" data-dir="L">◀<small>原地左转</small></button>
+      <button class="stop" data-dir="S">■<small>停车</small></button>
+      <button class="dir" data-dir="R">▶<small>原地右转</small></button>
+      <span></span>
+      <button class="dir" data-dir="B">▼<small>后退</small></button>
+      <span></span>
+    </div>
+    <div class="speed">
+      速度 <input id="rpm" type="range" min="20" max="100" value="60" step="5">
+      <span id="rpmv">60</span> rpm
+    </div>
+    <div id="hint">按住方向键移动，松手自动停 · 1.5 秒无指令自动停车 · <span id="lastcmd">未发送指令</span></div>
+  </section>
 </main>
-<footer>
-  画面来自 ESP32-CAM（公共 MQTT 中转，约 3 帧/秒）· 仅分享给信任的人
-</footer>
+<footer>画面 + 控制经公共 MQTT 中转（ESP32-CAM 直连）· 只分享给信任的人</footer>
 
 <!-- mqtt.js 浏览器版（打包在本仓库，无需外部 CDN） -->
 <script src="./mqtt.min.js"></script>
@@ -49,6 +92,10 @@
   var statusEl = document.getElementById('status');
   var img = document.getElementById('view');
   var placeholder = document.getElementById('placeholder');
+  var lastCmdEl = document.getElementById('lastcmd');
+  var rpmEl = document.getElementById('rpm');
+  var rpmvEl = document.getElementById('rpmv');
+  var dirButtons = document.querySelectorAll('#pad button');
 
   function setStatus(text, cls) {
     statusEl.textContent = text;
@@ -60,6 +107,7 @@
   if (!raw) raw = location.search ? location.search.slice(1) : '';
   var params = new URLSearchParams(raw);
   var topic = params.get('topic');
+  var cmdTopic = params.get('cmd') || (topic ? topic.replace(/\/frame$/, '/cmd') : '');
   var broker = params.get('broker') || 'wss://broker.emqx.io:8084/mqtt';
 
   if (!topic) {
@@ -78,6 +126,9 @@
   var lastFrameAt = 0;
   var lastUrl = null;
   var connected = false;
+  var activeDir = null;
+  var repeatTimer = null;
+  var lastCmd = '';
 
   var client = mqtt.connect(broker, {
     clientId: 'camviewer_' + Math.random().toString(16).slice(2, 10),
@@ -91,9 +142,11 @@
     connected = true;
     setStatus('已连接服务器，等待画面…', 'warn');
     client.subscribe(topic, { qos: 0 });
+    syncButtons();
   });
 
   client.on('message', function (t, payload) {
+    if (t !== topic) return;
     try {
       var blob = new Blob([payload], { type: 'image/jpeg' });
       var url = URL.createObjectURL(blob);
@@ -113,8 +166,105 @@
   });
 
   client.on('reconnect', function () { setStatus('正在重连服务器…', 'warn'); });
-  client.on('offline', function () { connected = false; setStatus('连接断开，正在重连…', 'warn'); });
+  client.on('offline', function () { connected = false; syncButtons(); setStatus('连接断开，正在重连…', 'warn'); });
   client.on('error', function (e) { setStatus('连接出错：' + (e && e.message ? e.message : e), 'err'); });
+
+  // ---------------- 小车指令 ----------------
+  function publish(text) {
+    if (!connected || !cmdTopic) return false;
+    try {
+      client.publish(cmdTopic, text, { qos: 0 });
+      lastCmd = text;
+      lastCmdEl.textContent = '已发送 ' + text;
+      return true;
+    } catch (e) {
+      lastCmdEl.textContent = '发送失败';
+      return false;
+    }
+  }
+
+  function currentRpm() {
+    var v = parseInt(rpmEl.value, 10);
+    if (!v || v < 20) v = 20;
+    if (v > 100) v = 100;
+    return v;
+  }
+
+  function sendMove(dir) {
+    publish('car ' + dir + ' ' + currentRpm());
+  }
+
+  function startMove(dir) {
+    if (!connected) {
+      setStatus('MQTT 尚未连接，无法控制', 'warn');
+      return;
+    }
+    activeDir = dir;
+    sendMove(dir);
+    if (repeatTimer) clearInterval(repeatTimer);
+    repeatTimer = setInterval(function () {
+      if (activeDir) sendMove(activeDir);
+    }, 300);
+    syncButtons();
+  }
+
+  function stopMove(forceSend) {
+    var wasActive = activeDir !== null;
+    activeDir = null;
+    if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+    if (wasActive || forceSend) publish('car S');
+    syncButtons();
+  }
+
+  function syncButtons() {
+    for (var i = 0; i < dirButtons.length; i++) {
+      var b = dirButtons[i];
+      var d = b.getAttribute('data-dir');
+      b.disabled = !connected;
+      b.classList.toggle('active', d !== 'S' && activeDir === d);
+    }
+  }
+
+  rpmEl.addEventListener('input', function () {
+    rpmvEl.textContent = rpmEl.value;
+    if (activeDir) sendMove(activeDir);
+  });
+
+  for (var i = 0; i < dirButtons.length; i++) {
+    (function (btn) {
+      var dir = btn.getAttribute('data-dir');
+      btn.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        if (dir === 'S') { stopMove(true); return; }
+        startMove(dir);
+      });
+      if (dir !== 'S') {
+        btn.addEventListener('pointerup', function (e) { e.preventDefault(); stopMove(false); });
+        btn.addEventListener('pointercancel', function (e) { e.preventDefault(); stopMove(false); });
+        btn.addEventListener('pointerleave', function (e) { if (activeDir === dir) stopMove(false); });
+        btn.addEventListener('lostpointercapture', function () { if (activeDir === dir) stopMove(false); });
+      }
+      btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    })(dirButtons[i]);
+  }
+
+  // 切后台 / 失焦 / 关页面：立刻停车
+  window.addEventListener('blur', function () { if (activeDir) stopMove(false); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stopMove(false); });
+  window.addEventListener('pagehide', function () { if (activeDir || lastCmd.indexOf('car S') !== 0) publish('car S'); });
+
+  syncButtons();
+
+  // 调试/自动化用（不影响页面）
+  window.__cam = {
+    get connected() { return connected; },
+    get frames() { return frames; },
+    get lastCmd() { return lastCmd; },
+    get activeDir() { return activeDir; },
+    publish: publish,
+    start: startMove,
+    stop: function () { stopMove(true); }
+  };
 
   // 状态刷新：帧数 / 实时帧率 / 最后一帧时间
   setInterval(function () {
@@ -126,8 +276,10 @@
       if (age > 5) {
         setStatus('已收到 ' + frames + ' 帧，但最近 ' + age + ' 秒没有新画面…', 'warn');
       } else {
-        setStatus('正在接收画面 · 已收到 ' + frames + ' 帧 · ' + fps + ' 帧/秒', 'ok');
+        setStatus((connected ? '已连接 · ' : '') + '正在接收画面 · 已收到 ' + frames + ' 帧 · ' + fps + ' 帧/秒', 'ok');
       }
+    } else if (connected) {
+      setStatus('已连接服务器，等待画面…', 'warn');
     }
   }, 500);
 })();
